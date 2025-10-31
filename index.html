@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parsing Algorithm Visualizer</title>
+    <!-- Load Tailwind CSS --><script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for the visualizer */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .token {
+            transition: all 0.3s ease;
+        }
+        .token.active {
+            transform: scale(1.1);
+            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.5); /* blue-500 shadow */
+        }
+        .stack-item, .log-item {
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .log-item.error {
+            animation: shake 0.5s ease;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            50% { transform: translateX(5px); }
+            75% { transform: translateX(-5px); }
+        }
+
+        /* Parse Tree Specific Styles */
+        .parse-tree-container {
+            display: flex;
+            justify-content: flex-start; /* Align children to start */
+            align-items: flex-start;
+            flex-direction: column; /* Stack root children vertically */
+            padding: 10px;
+        }
+
+        .tree-node {
+            position: relative;
+            margin: 5px 0;
+            padding: 5px 10px;
+            border-radius: 5px;
+            background-color: #3b82f6; /* blue-500 */
+            color: white;
+            font-family: 'Fira Code', 'Cascadia Code', monospace;
+            font-size: 0.9em;
+            display: inline-block; /* Allow horizontal arrangement if needed for children */
+            line-height: 1.2;
+            transition: all 0.3s ease;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            min-width: 40px; /* Ensure some minimum size */
+            text-align: center;
+        }
+
+        .tree-node.non-terminal {
+            background-color: #6d28d9; /* violet-700 */
+        }
+        .tree-node.terminal {
+            background-color: #16a34a; /* green-600 */
+        }
+        .tree-node.active-node {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(251, 191, 36, 0.8); /* amber-400 glow */
+            z-index: 10;
+        }
+
+        .tree-children {
+            display: flex; /* Arrange children horizontally */
+            flex-wrap: wrap; /* Allow wrapping if many children */
+            gap: 10px; /* Space between children */
+            margin-top: 10px; /* Space from parent */
+            margin-left: 20px; /* Indent children */
+            padding-left: 10px;
+            border-left: 1px dashed #4b5563; /* Gray dashed line for hierarchy */
+            position: relative;
+        }
+        .tree-children.vertical {
+            flex-direction: column; /* For vertical stacking of alternatives */
+        }
+        .tree-node.error-node {
+            background-color: #ef4444; /* red-500 */
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.8);
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white p-4 md:p-8">
+    <div class="max-w-7xl mx-auto">
+        
+        <!-- Header --><header class="text-center mb-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-blue-400">Parsing Algorithm Visualizer</h1>
+            <p class="text-lg text-gray-400 mt-2">Demonstrating Recursive Descent &amp; Backtracking</p>
+        </header>
+
+        <!-- Grammar Display --><div class="bg-gray-800 p-4 rounded-lg shadow-lg mb-6">
+            <h2 class="text-xl font-semibold mb-3 text-green-400">Hardcoded Grammar</h2>
+            <div class="font-mono text-gray-300 space-y-1">
+                <p><span class="text-yellow-400">S</span> &rarr; <span class="text-cyan-400">stmt</span></p>
+                <p><span class="text-yellow-400">stmt</span> &rarr; <span class="text-cyan-400">if_stmt</span> | <span class="text-cyan-400">print_stmt</span></p>
+                <p class="pl-4 border-l-2 border-gray-600"><span class="text-cyan-400">if_stmt</span> &rarr; 'if' '(' <span class="text-cyan-400">cond</span> ')' <span class="text-cyan-400">stmt</span></p>
+                <p class="pl-4 border-l-2 border-gray-600"><span class="text-cyan-400">print_stmt</span> &rarr; 'print' '(' <span class="text-cyan-400">msg</span> ')'</p>
+                <p><span class="text-yellow-400">cond</span> &rarr; 'ID' | 'TRUE' | 'FALSE'</p>
+                <p><span class="text-yellow-400">msg</span> &rarr; 'STRING' | 'ID'</p>
+            </div>
+        </div>
+
+        <!-- Custom Input & Controls --><div class="bg-gray-800 p-4 rounded-lg shadow-lg mb-6">
+            <h2 class="text-xl font-semibold mb-3 text-green-400">Custom Input</h2>
+            <textarea id="customInput" class="w-full h-24 p-3 bg-gray-700 text-gray-100 rounded-md mb-4 font-mono text-sm" 
+                      placeholder='Enter your statement, e.g.: if ( x ) print ( "Hello" )'
+            >if ( x ) print ( "Hello" )</textarea>
+            <div class="flex justify-center space-x-4">
+                <button id="startBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg shadow-md transition-all">
+                    Start Parse
+                </button>
+                <button id="nextBtn" class="bg-gray-600 text-white font-bold py-2 px-6 rounded-lg shadow-md transition-all" disabled>
+                    Next Step
+                </button>
+                <button id="resetBtn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-6 rounded-lg shadow-md transition-all">
+                    Reset
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Visualizer Area --><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+
+            <!-- 1. Input Tape --><div class="bg-gray-800 p-4 rounded-lg shadow-lg col-span-1 lg:col-span-1">
+                <h2 class="text-xl font-semibold mb-4 text-green-400">Input Tape</h2>
+                <div id="tape" class="flex flex-wrap gap-2 bg-gray-900 p-3 rounded-md min-h-[100px]">
+                    <!-- Tokens will be injected here --></div>
+            </div>
+
+            <!-- 2. Call Stack --><div class="bg-gray-800 p-4 rounded-lg shadow-lg col-span-1 lg:col-span-1">
+                <h2 class="text-xl font-semibold mb-4 text-green-400">Call Stack (Recursion)</h2>
+                <div id="stack" class="bg-gray-900 p-3 rounded-md min-h-[200px] flex flex-col-reverse justify-end space-y-2 space-y-reverse overflow-y-auto max-h-[250px]">
+                    <!-- Stack items will be injected here --><div class="text-gray-500 text-center py-8">Stack is empty</div>
+                </div>
+            </div>
+
+            <!-- 3. Action Log --><div class="bg-gray-800 p-4 rounded-lg shadow-lg col-span-1 lg:col-span-1">
+                <h2 class="text-xl font-semibold mb-4 text-green-400">Action Log (Backtracking)</h2>
+                <div id="log" class="bg-gray-900 p-3 rounded-md min-h-[200px] h-64 overflow-y-auto flex flex-col-reverse">
+                    <!-- Log items will be injected here --><div class="text-gray-500 text-center py-8">Log is empty</div>
+                </div>
+            </div>
+            
+            <!-- 4. Parse Tree Visualizer (New Column) --><div class="bg-gray-800 p-4 rounded-lg shadow-lg col-span-full">
+                <h2 class="text-xl font-semibold mb-4 text-green-400">Parse Tree</h2>
+                <div id="parseTree" class="parse-tree-container bg-gray-900 p-3 rounded-md min-h-[200px] overflow-auto max-h-[500px]">
+                    <div class="text-gray-500 text-center py-8">Tree will build here</div>
+                </div>
+            </div>
+
+        </div>
+        
+        <!-- Final Result Message --><div id="resultMessage" class="hidden mt-6 text-center text-3xl font-bold"></div>
+
+    </div>
+
+    <script>
+        // --- DOM Elements ---
+        const customInputEl = document.getElementById('customInput');
+        const startBtn = document.getElementById('startBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const tapeEl = document.getElementById('tape');
+        const stackEl = document.getElementById('stack');
+        const logEl = document.getElementById('log');
+        const parseTreeEl = document.getElementById('parseTree');
+        const resultMessageEl = document.getElementById('resultMessage');
+
+        // --- Parser Configuration ---
+        // Terminal tokens recognized by our lexer
+        const KEYWORDS = ['if', 'print', 'TRUE', 'FALSE'];
+        const OPERATORS = ['(', ')'];
+        const TOKEN_TYPES = {
+            ID: 'ID',
+            STRING: 'STRING',
+            KEYWORD: 'KEYWORD',
+            OPERATOR: 'OPERATOR',
+            UNKNOWN: 'UNKNOWN'
+        };
+
+        // Grammar Rules (functions below will implement these)
+        // S     -> stmt
+        // stmt  -> if_stmt | print_stmt
+        // if_stmt   -> 'if' '(' cond ')' stmt
+        // print_stmt-> 'print' '(' msg ')'
+        // cond  -> 'ID' | 'TRUE' | 'FALSE'
+        // msg   -> 'STRING' | 'ID'
+        
+        // --- State ---
+        let tokens = []; // Array of { type: 'KEYWORD', value: 'if' }
+        let tokenPointer = 0;
+        let stepGenerator;
+        let logHistory = [];
+        let stackHistory = [];
+        let parseTreeRoot = null; // Stores the root of our tree
+        let currentTreeNode = null; // Pointer to the currently active tree node for growth
+
+        // --- Initialization ---
+        function initialize() {
+            // 1. Reset state
+            tokens = [];
+            tokenPointer = 0;
+            logHistory = [];
+            stackHistory = [];
+            parseTreeRoot = null;
+            currentTreeNode = null;
+            
+            // 2. Setup UI
+            tapeEl.innerHTML = ''; // Clear existing tokens
+            updateLog("Log is empty", "system");
+            updateStack("Stack is empty", "system");
+            parseTreeEl.innerHTML = '<div class="text-gray-500 text-center py-8">Tree will build here</div>'; // Clear tree
+            
+            resultMessageEl.textContent = '';
+            resultMessageEl.className = 'hidden mt-6 text-center text-3xl font-bold';
+            
+            // 3. Setup Controls
+            startBtn.disabled = false;
+            nextBtn.disabled = true;
+            nextBtn.classList.add('bg-gray-600');
+            nextBtn.classList.remove('bg-green-600', 'hover:bg-green-700');
+        }
+
+        // --- Lexer (Tokenizer) ---
+        function tokenize(input) {
+            const result = [];
+            let i = 0;
+
+            while (i < input.length) {
+                let char = input[i];
+
+                // Skip whitespace
+                if (/\s/.test(char)) {
+                    i++;
+                    continue;
+                }
+
+                // Match operators
+                if (OPERATORS.includes(char)) {
+                    result.push({ type: TOKEN_TYPES.OPERATOR, value: char });
+                    i++;
+                    continue;
+                }
+
+                // Match keywords or identifiers
+                if (/[a-zA-Z_]/.test(char)) {
+                    let value = '';
+                    while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) {
+                        value += input[i];
+                        i++;
+                    }
+                    if (KEYWORDS.includes(value)) {
+                        result.push({ type: TOKEN_TYPES.KEYWORD, value: value });
+                    } else {
+                        result.push({ type: TOKEN_TYPES.ID, value: value });
+                    }
+                    continue;
+                }
+
+                // Match strings
+                if (char === '"') {
+                    let value = '';
+                    i++; // Skip opening quote
+                    while (i < input.length && input[i] !== '"') {
+                        value += input[i];
+                        i++;
+                    }
+                    if (input[i] === '"') {
+                        i++; // Skip closing quote
+                        result.push({ type: TOKEN_TYPES.STRING, value: `"${value}"` }); // Store with quotes for display
+                    } else {
+                        // Unclosed string, handle as error or partial token
+                        result.push({ type: TOKEN_TYPES.UNKNOWN, value: `"${value}` });
+                    }
+                    continue;
+                }
+                
+                // If nothing matched, it's an unknown token
+                result.push({ type: TOKEN_TYPES.UNKNOWN, value: char });
+                i++;
+            }
+            return result;
+        }
+
+        // --- UI Update Functions ---
+        function updateTapeHighlight() {
+            document.querySelectorAll('.token').forEach(el => {
+                el.classList.remove('active', 'bg-blue-500');
+                el.classList.add('bg-gray-700');
+            });
+
+            if (tokenPointer < tokens.length) {
+                const currentTokenEl = document.getElementById(`token-${tokenPointer}`);
+                if (currentTokenEl) {
+                    currentTokenEl.classList.add('active', 'bg-blue-500');
+                    currentTokenEl.classList.remove('bg-gray-700');
+                }
+            }
+        }
+
+        function updateLog(message, type = 'info') {
+            if (logHistory.length === 0 && message !== "Log is empty") {
+                logEl.innerHTML = '';
+            } else if (logHistory.length === 1 && logHistory[0].message === "Log is empty" && message !== "Log is empty") {
+                logEl.innerHTML = '';
+                logHistory = [];
+            }
+
+
+            const logItem = document.createElement('div');
+            let colorClass = 'text-gray-300';
+            let prefix = 'INFO:';
+            
+            if (type === 'success') {
+                colorClass = 'text-green-400';
+                prefix = 'SUCCESS:';
+            } else if (type === 'error') {
+                colorClass = 'text-red-400 font-bold';
+                prefix = 'ERROR:';
+                logItem.classList.add('error');
+            } else if (type === 'system') {
+                colorClass = 'text-gray-500 text-center';
+                prefix = '';
+                message = message;
+            } else if (type === 'backtrack') {
+                colorClass = 'text-yellow-400 font-bold';
+                prefix = 'BACKTRACK:';
+            } else if (type === 'try-rule') {
+                colorClass = 'text-purple-400';
+                prefix = 'TRY:';
+            }
+
+            logItem.className = `log-item p-2 ${colorClass}`;
+            logItem.innerHTML = `<span class="font-mono">${prefix} ${message}</span>`;
+            
+            logHistory.unshift({ message, type });
+            logEl.prepend(logItem); // Add to the top
+        }
+        
+        function updateStack(message, type = 'push') {
+            if (stackHistory.length === 0 && type !== 'system') {
+                stackEl.innerHTML = '';
+             }
+             
+            if (type === 'system') {
+                 stackEl.innerHTML = `<div class="text-gray-500 text-center py-8">${message}</div>`;
+                 stackHistory = [];
+                 return;
+             }
+            
+            if (type === 'push') {
+                const stackItem = document.createElement('div');
+                stackItem.className = 'stack-item bg-blue-500 text-white font-mono px-3 py-1 rounded-md shadow text-center';
+                stackItem.textContent = message;
+                stackHistory.push(message);
+                stackEl.prepend(stackItem);
+            } else if (type === 'pop') {
+                if (stackHistory.length > 0) {
+                    stackHistory.pop();
+                    stackEl.removeChild(stackEl.firstChild);
+                }
+                if (stackHistory.length === 0) {
+                    updateStack("Stack is empty", "system");
+                }
+            }
+        }
+
+        // --- Parse Tree Functions ---
+        function createTreeNode(label, isTerminal = false, parentNode = null) {
+            const node = {
+                id: `node-${Date.now()}-${Math.random().toFixed(4)}`, // Unique ID
+                label: label,
+                isTerminal: isTerminal,
+                children: [],
+                domElement: null, // Reference to the actual DOM element
+                parent: parentNode // Reference to parent for easy traversal
+            };
+            return node;
+        }
+
+        function renderParseTree(node, parentEl) {
+            if (!node) return;
+
+            const nodeDiv = document.createElement('div');
+            nodeDiv.id = node.id;
+            nodeDiv.className = `tree-node ${node.isTerminal ? 'terminal' : 'non-terminal'}`;
+            nodeDiv.textContent = node.label;
+            node.domElement = nodeDiv; // Store DOM reference
+            parentEl.appendChild(nodeDiv);
+
+            if (node.children.length > 0) {
+                const childrenContainer = document.createElement('div');
+                childrenContainer.className = 'tree-children';
+                // If the parent has multiple alternative rules (e.g., stmt -> if_stmt | print_stmt),
+                // we might want to stack children vertically initially or manage visibility
+                if (node.label === 'stmt' || node.label === 'S') { // Example: Rules that are alternatives
+                     childrenContainer.classList.add('vertical');
+                }
+                nodeDiv.appendChild(childrenContainer);
+                node.children.forEach(child => renderParseTree(child, childrenContainer));
+            }
+        }
+
+        function updateParseTreeDisplay() {
+            parseTreeEl.innerHTML = ''; // Clear existing tree
+            if (parseTreeRoot) {
+                renderParseTree(parseTreeRoot, parseTreeEl);
+                highlightActiveTreeNode(); // Re-highlight after re-render
+            } else {
+                parseTreeEl.innerHTML = '<div class="text-gray-500 text-center py-8">Tree will build here</div>';
+            }
+        }
+
+        function highlightActiveTreeNode() {
+            document.querySelectorAll('.tree-node').forEach(node => {
+                node.classList.remove('active-node', 'error-node');
+            });
+            if (currentTreeNode && currentTreeNode.domElement) {
+                currentTreeNode.domElement.classList.add('active-node');
+            }
+        }
+        
+        function markErrorTreeNode(node) {
+             if (node && node.domElement) {
+                node.domElement.classList.add('error-node');
+                // Also mark parents as error path, maybe recursively up to the last successful choice point
+                let ancestor = node.parent;
+                while (ancestor) {
+                    // Only mark non-terminals on the error path, not necessarily terminals
+                    if (!ancestor.isTerminal) {
+                        ancestor.domElement.classList.add('error-node');
+                    }
+                    ancestor = ancestor.parent;
+                }
+            }
+        }
+
+        function removeChildrenNodes(parentNode) {
+            if (!parentNode || !parentNode.domElement) return;
+
+            // Remove from DOM
+            const childrenContainer = parentNode.domElement.querySelector('.tree-children');
+            if (childrenContainer) {
+                childrenContainer.remove();
+            }
+            // Clear children from data structure
+            parentNode.children = [];
+            // Reset currentTreeNode if it was one of the removed children
+            if (currentTreeNode && currentTreeNode.parent === parentNode) {
+                currentTreeNode = parentNode; // Go back up to parent
+            }
+             // Ensure currentTreeNode is a valid existing node after removals
+            while (currentTreeNode && !document.getElementById(currentTreeNode.id)) {
+                currentTreeNode = currentTreeNode.parent;
+            }
+        }
+
+
+        function showResult(success) {
+            if (success) {
+                resultMessageEl.textContent = 'Parse Successful!';
+                resultMessageEl.className = 'mt-6 text-center text-3xl font-bold text-green-400';
+            } else {
+                resultMessageEl.textContent = 'Parse Failed!';
+                resultMessageEl.className = 'mt-6 text-center text-3xl font-bold text-red-400';
+                markErrorTreeNode(currentTreeNode); // Mark the node where the error occurred
+            }
+            nextBtn.disabled = true;
+            nextBtn.classList.add('bg-gray-600');
+            nextBtn.classList.remove('bg-green-600', 'hover:bg-green-700');
+        }
+
+        // --- Control Event Handlers ---
+        startBtn.addEventListener('click', () => {
+            initialize(); // Full reset
+
+            const inputString = customInputEl.value;
+            tokens = tokenize(inputString);
+
+            if (tokens.some(t => t.type === TOKEN_TYPES.UNKNOWN)) {
+                updateLog('Lexical Error: Unknown tokens found. Please check input.', 'error');
+                showResult(false);
+                return;
+            }
+            if (tokens.length === 0) {
+                updateLog('Input is empty. Please enter a statement.', 'error');
+                showResult(false);
+                return;
+            }
+
+            // Populate tape with new tokens
+            tapeEl.innerHTML = '';
+            tokens.forEach((token, index) => {
+                const tokenDiv = document.createElement('div');
+                tokenDiv.id = `token-${index}`;
+                tokenDiv.className = 'token bg-gray-700 text-white font-mono px-3 py-1 rounded-md shadow';
+                tokenDiv.textContent = token.value;
+                tapeEl.appendChild(tokenDiv);
+            });
+
+            // Re-initialize generator with new tokens
+            stepGenerator = parseS();
+
+            startBtn.disabled = true;
+            nextBtn.disabled = false;
+            nextBtn.classList.remove('bg-gray-600');
+            nextBtn.classList.add('bg-green-600', 'hover:bg-green-700');
+            updateLog('Parser started. Input: ' + inputString);
+            updateTapeHighlight();
+        });
+
+        nextBtn.addEventListener('click', () => {
+            const result = stepGenerator.next();
+            
+            if (result.value) {
+                const { pointer, logMsg, logType, stackMsg, stackType, treeUpdate } = result.value;
+                
+                if (pointer !== undefined) {
+                    tokenPointer = pointer;
+                    updateTapeHighlight();
+                }
+                if (logMsg) {
+                    updateLog(logMsg, logType);
+                }
+                if (stackMsg) {
+                    updateStack(stackMsg, stackType);
+                }
+                if (treeUpdate) {
+                    // console.log("Tree Update:", treeUpdate);
+                    handleTreeUpdate(treeUpdate);
+                    updateParseTreeDisplay();
+                }
+            }
+
+            if (result.done) {
+                const finalSuccess = result.value ? result.value.success : false;
+                showResult(finalSuccess);
+            }
+        });
+
+        resetBtn.addEventListener('click', () => {
+            initialize();
+        });
+
+        // --- Parser Logic (as a Generator) ---
+        
+        function* pause(state) {
+            yield state;
+        }
+
+        // Handle tree node creation/update
+        function handleTreeUpdate(update) {
+            if (update.type === 'create_root') {
+                parseTreeRoot = createTreeNode(update.label);
+                currentTreeNode = parseTreeRoot;
+                parseTreeEl.innerHTML = ''; // Clear placeholder
+            } else if (update.type === 'create_child') {
+                const childNode = createTreeNode(update.label, update.isTerminal, currentTreeNode);
+                currentTreeNode.children.push(childNode);
+                currentTreeNode = childNode; // Move active node down
+            } else if (update.type === 'move_up') {
+                if (currentTreeNode && currentTreeNode.parent) {
+                    currentTreeNode = currentTreeNode.parent;
+                }
+            } else if (update.type === 'backtrack_children') {
+                // Find the parent of the backtracking rule and clear its children
+                const parentOfBacktrackedRule = update.ruleParentNode;
+                if (parentOfBacktrackedRule) {
+                    removeChildrenNodes(parentOfBacktrackedRule);
+                    currentTreeNode = parentOfBacktrackedRule; // Re-set current node to parent
+                } else { // Fallback if no specific parent is passed
+                    // If we're backtracking from a rule and don't know the exact parent,
+                    // just reset currentTreeNode to its parent. More robust to pass ruleParentNode.
+                    if (currentTreeNode && currentTreeNode.parent) {
+                        currentTreeNode = currentTreeNode.parent;
+                    }
+                }
+            }
+        }
+
+
+        // Match a single token by its value OR its type for non-literals
+        function* match(expected) {
+            if (tokenPointer >= tokens.length) {
+                yield* pause({ 
+                    logMsg: `Expected '${expected}', but reached end of input.`, 
+                    logType: 'error',
+                    pointer: tokenPointer
+                });
+                return false;
+            }
+
+            const currentToken = tokens[tokenPointer];
+
+            let isMatch = false;
+            // Handle specific token values (literals like 'if', '(', ')')
+            if (OPERATORS.includes(expected) || KEYWORDS.includes(expected)) {
+                if (currentToken.value === expected) {
+                    isMatch = true;
+                }
+            } 
+            // Handle token types ('ID', 'STRING', 'TRUE', 'FALSE')
+            else if (expected === TOKEN_TYPES.ID && currentToken.type === TOKEN_TYPES.ID) {
+                isMatch = true;
+            } else if (expected === TOKEN_TYPES.STRING && currentToken.type === TOKEN_TYPES.STRING) {
+                isMatch = true;
+            } else if (expected === 'TRUE' && currentToken.value === 'TRUE' && currentToken.type === TOKEN_TYPES.KEYWORD) {
+                isMatch = true;
+            } else if (expected === 'FALSE' && currentToken.value === 'FALSE' && currentToken.type === TOKEN_TYPES.KEYWORD) {
+                isMatch = true;
+            }
+
+
+            if (isMatch) {
+                yield* pause({ 
+                    logMsg: `Matched token: '${currentToken.value}'`, 
+                    logType: 'success', 
+                    pointer: tokenPointer + 1,
+                    treeUpdate: { type: 'create_child', label: currentToken.value, isTerminal: true }
+                });
+                return true;
+            } else {
+                const got = currentToken ? `'${currentToken.value}' (${currentToken.type})` : 'end of input';
+                yield* pause({ 
+                    logMsg: `Expected '${expected}', but got ${got}`, 
+                    logType: 'error',
+                    pointer: tokenPointer,
+                    treeUpdate: { type: 'create_child', label: `ERROR: ${expected}`, isTerminal: true } // Mark error in tree
+                });
+                return false;
+            }
+        }
+
+        // Grammar Rules implementation
+        // S -> stmt
+        function* parseS() {
+            yield* pause({ 
+                logMsg: 'Starting parse for rule S', 
+                stackMsg: 'parseS()', 
+                stackType: 'push',
+                pointer: tokenPointer,
+                treeUpdate: { type: 'create_root', label: 'S' }
+            });
+            
+            const success = yield* parseStmt();
+
+            yield* pause({ stackMsg: 'parseS()', stackType: 'pop', treeUpdate: { type: 'move_up' } });
+            return { success: success };
+        }
+
+        // stmt -> if_stmt | print_stmt
+        function* parseStmt() {
+            yield* pause({ 
+                logMsg: 'Entering rule: stmt', 
+                stackMsg: 'parseStmt()', 
+                stackType: 'push',
+                treeUpdate: { type: 'create_child', label: 'stmt', isTerminal: false }
+            });
+
+            const initialTokenPointer = tokenPointer; // For backtracking
+            const stmtNode = currentTreeNode; // Reference the current 'stmt' node for tree updates
+
+            // Try if_stmt
+            yield* pause({ logMsg: "Trying rule alternative: stmt -> if_stmt", logType: 'try-rule' });
+            let success = yield* parseIfStmt();
+            
+            if (success) {
+                 yield* pause({ 
+                    logMsg: "Alternative 'if_stmt' succeeded.", 
+                    logType: 'success', 
+                    treeUpdate: { type: 'move_up' } // Move up from if_stmt
+                });
+                 yield* pause({ stackMsg: 'parseStmt()', stackType: 'pop' });
+                 return true;
+            } else {
+                yield* pause({ 
+                    logMsg: "Alternative 'if_stmt' failed. Backtracking for 'stmt'.", 
+                    logType: 'backtrack',
+                    pointer: initialTokenPointer,
+                    treeUpdate: { type: 'backtrack_children', ruleParentNode: stmtNode } // Clear children of stmtNode
+                });
+                tokenPointer = initialTokenPointer; // Reset pointer
+            }
+
+            // Try print_stmt
+            yield* pause({ logMsg: "Trying rule alternative: stmt -> print_stmt", logType: 'try-rule' });
+            success = yield* parsePrintStmt();
+            
+            if (success) {
+                yield* pause({ 
+                    logMsg: "Alternative 'print_stmt' succeeded.", 
+                    logType: 'success',
+                    treeUpdate: { type: 'move_up' } // Move up from print_stmt
+                });
+                yield* pause({ stackMsg: 'parseStmt()', stackType: 'pop' });
+                return true;
+            } else {
+                yield* pause({ 
+                    logMsg: "Alternative 'print_stmt' failed. Backtracking for 'stmt'.", 
+                    logType: 'backtrack',
+                    pointer: initialTokenPointer,
+                    treeUpdate: { type: 'backtrack_children', ruleParentNode: stmtNode } // Clear children of stmtNode
+                });
+                tokenPointer = initialTokenPointer; // Reset pointer
+            }
+
+            yield* pause({ logMsg: "No alternative for 'stmt' succeeded.", logType: 'error' });
+            yield* pause({ stackMsg: 'parseStmt()', stackType: 'pop', treeUpdate: { type: 'move_up' } });
+            return false;
+        }
+
+        // if_stmt -> 'if' '(' cond ')' stmt
+        function* parseIfStmt() {
+            yield* pause({ 
+                logMsg: 'Entering rule: if_stmt', 
+                stackMsg: 'parseIfStmt()', 
+                stackType: 'push',
+                treeUpdate: { type: 'create_child', label: 'if_stmt', isTerminal: false }
+            });
+
+            const initialTokenPointer = tokenPointer; // For backtracking
+            const ifStmtNode = currentTreeNode; // Reference the current 'if_stmt' node for tree updates
+
+
+            if (!(yield* match('if'))) { yield* pause({ logMsg: "Rule if_stmt failed at 'if'", logType: 'error' }); return false; }
+            if (!(yield* match('('))) { yield* pause({ logMsg: "Rule if_stmt failed at '('", logType: 'error' }); return false; }
+            if (!(yield* parseCond())) { yield* pause({ logMsg: "Rule if_stmt failed at 'cond'", logType: 'error' }); return false; }
+            if (!(yield* match(')'))) { yield* pause({ logMsg: "Rule if_stmt failed at ')'", logType: 'error' }); return false; }
+            if (!(yield* parseStmt())) { yield* pause({ logMsg: "Rule if_stmt failed at inner 'stmt'", logType: 'error' }); return false; } // Recursive call!
+
+            yield* pause({ logMsg: "Rule if_stmt succeeded.", logType: 'success' });
+            yield* pause({ stackMsg: 'parseIfStmt()', stackType: 'pop' });
+            return true;
+        }
+
+        // print_stmt -> 'print' '(' msg ')'
+        function* parsePrintStmt() {
+            yield* pause({ 
+                logMsg: 'Entering rule: print_stmt', 
+                stackMsg: 'parsePrintStmt()', 
+                stackType: 'push',
+                treeUpdate: { type: 'create_child', label: 'print_stmt', isTerminal: false }
+            });
+
+            if (!(yield* match('print'))) { yield* pause({ logMsg: "Rule print_stmt failed at 'print'", logType: 'error' }); return false; }
+            if (!(yield* match('('))) { yield* pause({ logMsg: "Rule print_stmt failed at '('", logType: 'error' }); return false; }
+            if (!(yield* parseMsg())) { yield* pause({ logMsg: "Rule print_stmt failed at 'msg'", logType: 'error' }); return false; }
+            if (!(yield* match(')'))) { yield* pause({ logMsg: "Rule print_stmt failed at ')'", logType: 'error' }); return false; }
+            
+            yield* pause({ logMsg: "Rule print_stmt succeeded.", logType: 'success' });
+            yield* pause({ stackMsg: 'parsePrintStmt()', stackType: 'pop' });
+            return true;
+        }
+
+        // cond -> 'ID' | 'TRUE' | 'FALSE'
+        function* parseCond() {
+            yield* pause({ 
+                logMsg: 'Entering rule: cond', 
+                stackMsg: 'parseCond()', 
+                stackType: 'push',
+                treeUpdate: { type: 'create_child', label: 'cond', isTerminal: false }
+            });
+
+            const initialTokenPointer = tokenPointer;
+            const condNode = currentTreeNode;
+
+            // Try ID
+            yield* pause({ logMsg: "Trying rule alternative: cond -> ID", logType: 'try-rule' });
+            let success = yield* match(TOKEN_TYPES.ID);
+            if (success) {
+                yield* pause({ logMsg: "Alternative 'ID' succeeded for 'cond'.", logType: 'success', treeUpdate: { type: 'move_up' } });
+                yield* pause({ stackMsg: 'parseCond()', stackType: 'pop' });
+                return true;
+            } else {
+                yield* pause({ 
+                    logMsg: "Alternative 'ID' failed for 'cond'. Backtracking.", 
+                    logType: 'backtrack', 
+                    pointer: initialTokenPointer,
+                    treeUpdate: { type: 'backtrack_children', ruleParentNode: condNode }
+                });
+                tokenPointer = initialTokenPointer;
+            }
+
+            // Try TRUE
+            yield* pause({ logMsg: "Trying rule alternative: cond -> TRUE", logType: 'try-rule' });
+            success = yield* match('TRUE');
+            if (success) {
+                yield* pause({ logMsg: "Alternative 'TRUE' succeeded for 'cond'.", logType: 'success', treeUpdate: { type: 'move_up' } });
+                yield* pause({ stackMsg: 'parseCond()', stackType: 'pop' });
+                return true;
+            } else {
+                yield* pause({ 
+                    logMsg: "Alternative 'TRUE' failed for 'cond'. Backtracking.", 
+                    logType: 'backtrack', 
+                    pointer: initialTokenPointer,
+                    treeUpdate: { type: 'backtrack_children', ruleParentNode: condNode }
+                });
+                tokenPointer = initialTokenPointer;
+            }
+
+            // Try FALSE
+            yield* pause({ logMsg: "Trying rule alternative: cond -> FALSE", logType: 'try-rule' });
+            success = yield* match('FALSE');
+            if (success) {
+                yield* pause({ logMsg: "Alternative 'FALSE' succeeded for 'cond'.", logType: 'success', treeUpdate: { type: 'move_up' } });
+                yield* pause({ stackMsg: 'parseCond()', stackType: 'pop' });
+                return true;
+            } else {
+                yield* pause({ 
+                    logMsg: "Alternative 'FALSE' failed for 'cond'. Backtracking.", 
+                    logType: 'backtrack', 
+                    pointer: initialTokenPointer,
+                    treeUpdate: { type: 'backtrack_children', ruleParentNode: condNode }
+                });
+                tokenPointer = initialTokenPointer;
+            }
+
+            yield* pause({ logMsg: "No alternative for 'cond' succeeded.", logType: 'error' });
+            yield* pause({ stackMsg: 'parseCond()', stackType: 'pop', treeUpdate: { type: 'move_up' } });
+            return false;
+        }
+
+        // msg -> 'STRING' | 'ID'
+        function* parseMsg() {
+            yield* pause({ 
+                logMsg: 'Entering rule: msg', 
+                stackMsg: 'parseMsg()', 
+                stackType: 'push',
+                treeUpdate: { type: 'create_child', label: 'msg', isTerminal: false }
+            });
+
+            const initialTokenPointer = tokenPointer;
+            const msgNode = currentTreeNode;
+
+            // Try STRING
+            yield* pause({ logMsg: "Trying rule alternative: msg -> STRING", logType: 'try-rule' });
+            let success = yield* match(TOKEN_TYPES.STRING);
+            if (success) {
+                yield* pause({ logMsg: "Alternative 'STRING' succeeded for 'msg'.", logType: 'success', treeUpdate: { type: 'move_up' } });
+                yield* pause({ stackMsg: 'parseMsg()', stackType: 'pop' });
+                return true;
+            } else {
+                yield* pause({ 
+                    logMsg: "Alternative 'STRING' failed for 'msg'. Backtracking.", 
+                    logType: 'backtrack', 
+                    pointer: initialTokenPointer,
+                    treeUpdate: { type: 'backtrack_children', ruleParentNode: msgNode }
+                });
+                tokenPointer = initialTokenPointer;
+            }
+
+            // Try ID
+            yield* pause({ logMsg: "Trying rule alternative: msg -> ID", logType: 'try-rule' });
+            success = yield* match(TOKEN_TYPES.ID);
+            if (success) {
+                yield* pause({ logMsg: "Alternative 'ID' succeeded for 'msg'.", logType: 'success', treeUpdate: { type: 'move_up' } });
+                yield* pause({ stackMsg: 'parseMsg()', stackType: 'pop' });
+                return true;
+            } else {
+                yield* pause({ 
+                    logMsg: "Alternative 'ID' failed for 'msg'. Backtracking.", 
+                    logType: 'backtrack', 
+                    pointer: initialTokenPointer,
+                    treeUpdate: { type: 'backtrack_children', ruleParentNode: msgNode }
+                });
+                tokenPointer = initialTokenPointer;
+            }
+            
+            yield* pause({ logMsg: "No alternative for 'msg' succeeded.", logType: 'error' });
+            yield* pause({ stackMsg: 'parseMsg()', stackType: 'pop', treeUpdate: { type: 'move_up' } });
+            return false;
+        }
+
+
+        // --- Initial Load ---
+        initialize();
+    </script>
+</body>
+</html>
+
+
